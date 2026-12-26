@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>باقة ورد بالكود</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@700&display=swap">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:#000;color:#f3dfe4;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;overflow:hidden}
+main{height:100vh;height:100dvh;display:grid;grid-template-rows:minmax(0,1fr) auto}
+#stage{position:relative;overflow:hidden}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;display:block}
+canvas:active{cursor:grabbing}
+nav{display:flex;align-items:center;gap:8px;padding:4px 16px}
+nav p{margin:0;margin-inline-end:auto;font-size:14px;color:#b98d98}
+button{font:inherit;font-size:15px;min-height:44px;padding:0 16px;color:#ffdce5;background:#2a1219;border:0;border-radius:8px;cursor:pointer}
+button:hover{background:#43202b}
+button:focus-visible{outline:2px solid #4fb4ff;outline-offset:2px}
+#err{position:absolute;inset:0;display:grid;place-content:center;padding:24px;text-align:center}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main id="app">
+ <div id="stage">
+  <canvas id="cv" role="img" aria-label="فراشة زرقاء مضيئة تبني باقة من الزنابق والورد ملفوفة بورق وردي، ومعلّق عليها كرت إهداء مكتوب فيه From : walaa، To : Fatimah"></canvas>
+  <div id="err" hidden>المتصفح هنا ما يدعم WebGL 2، فما قدرت أعرض الباقة.</div>
+ </div>
+ <nav><p>السحب يدوّرها، وإصبعين للتقريب</p><button id="again">إعادة</button></nav>
+</main>
+<script id="bouquet">
+{
+// ---------- helpers ----------
+const TAU = Math.PI * 2, { sin, cos, abs, min, max, floor, sqrt, PI } = Math;
+const $ = id => document.getElementById(id);
+const clamp = (x, a = 0, b = 1) => min(b, max(a, x));
+const mix = (a, b, t) => a + (b - a) * t;
+const step = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+const mix3 = (a, b, t) => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)];
+const unit = v => { const l = Math.hypot(...v) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+let seed = 7;
+const rnd = () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+  t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+// smooth keyframes: rows of [time, ...values]
+const track = keys => t => {
+  const n = keys.length - 1;
+  if (t <= keys[0][0]) return keys[0].slice(1);
+  if (t >= keys[n][0]) return keys[n].slice(1);
+  let i = 0; while (t > keys[i + 1][0]) i++;
+  const a = keys[i], b = keys[i + 1], p = keys[max(0, i - 1)], q = keys[min(n, i + 2)];
+  const h = b[0] - a[0], x = (t - a[0]) / h, x2 = x * x, x3 = x2 * x;
+  return a.slice(1).map((_, j) => { j++;
+    const ma = i ? (b[j] - p[j]) / (b[0] - p[0]) * h : 0, mb = i + 1 < n ? (q[j] - a[j]) / (q[0] - a[0]) * h : 0;
+    return (2*x3 - 3*x2 + 1) * a[j] + (x3 - 2*x2 + x) * ma + (3*x2 - 2*x3) * b[j] + (x3 - x2) * mb; });
+};
+
+// ---------- choreography ----------
+const END = 21.5;
+// butterfly: time, angle around the bouquet, radius, height
+const flight = track([[0, -1.5, 2.3, -.1], [1, .5, .8, -1.15], [1.7, 3.2, .62, -1.2], [2.4, 6.2, .85, -.7], [3.1, 9, 1.2, -.1],
+  [3.8, 11.8, 1.3, .55], [4.6, 14.6, 1.25, .8], [5.4, 17.6, 1.1, 1.1], [6.2, 20.2, 1.15, 1.3], [7.6, 21.2, 1.35, 1.35],
+  [9.4, 22.4, 1.9, 1.5], [12, 23.6, 1.9, 1.6], [13.6, 24.6, 1.25, 1.55], [15.2, 25.5, .5, 1.3]]);
+const butterfly = t => { const [a, r, y] = flight(t), hover = 1 - step(14, 15.2, t);
+  return [r * sin(a), y + hover * .05 * sin(t * 5), r * cos(a)]; };
+// camera: time, yaw, pitch, zoom, focus x y z
+const camera = track([[0, -.5, .1, 1, 0, -.18, 0], [3.6, -.15, .16, 1, 0, -.18, 0], [6.4, .5, .24, 1.04, 0, -.18, 0],
+  [8, .35, .3, 1.35, 0, .2, .1], [9.6, .05, .42, 2.35, 0, .62, .5], [11.4, -.2, .4, 2.35, 0, .62, .5],
+  [13.4, -.05, .26, 1.3, 0, .1, .1], [15.8, .2, .18, 1, 0, -.18, 0], [17.6, .06, .1, 2.6, .42, -1.42, .4], [19.6, .02, .1, 2.6, .42, -1.42, .4], [END, .12, .2, 1, 0, -.18, 0]]);
+
+// ---------- point cloud ----------
+const MAX = 900000, F = new Float32Array(MAX * 12), C = new Uint8Array(MAX * 4);
+let count = 0;
+function point(p, n, col, birth, size, kind = 0) {
+  if (count >= MAX) return;
+  const s = butterfly(birth), j = .05, o = count * 12;
+  F.set([p[0], p[1], p[2], n[0], n[1], n[2], s[0] + (rnd() - .5) * j, s[1] + (rnd() - .5) * j, s[2] + (rnd() - .5) * j, birth, size, rnd()], o);
+  for (let k = 0; k < 3; k++) C[count * 4 + k] = clamp(col[k]) * 255;
+  C[count * 4 + 3] = kind; count++;
+}
+// sample any surface shape(u,v) -> [x,y,z] as an even sheet of points, with normals
+function sheet(nu, nv, shape, paint, birth, size) {
+  nu = max(3, nu | 0); nv = max(3, nv | 0);
+  const g = [];
+  for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) g.push(shape(i / (nu - 1), j / (nv - 1)));
+  for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
+    const p = g[i * nv + j], a = g[max(0, i - 1) * nv + j], b = g[min(nu - 1, i + 1) * nv + j];
+    const c = g[i * nv + max(0, j - 1)], d = g[i * nv + min(nv - 1, j + 1)];
+    const n = unit(cross([b[0]-a[0], b[1]-a[1], b[2]-a[2]], [d[0]-c[0], d[1]-c[1], d[2]-c[2]]));
+    const col = paint(i / (nu - 1), j / (nv - 1), p);
+    if (col) point(p, n, col, birth(p), size);
+  }
+}
+const HEART = [0, .16, 0];
+// local axes for a flower that looks along dir
+function frame(dir, spin) {
+  const x0 = unit(cross(dir, abs(dir[1]) > .95 ? [1, 0, 0] : [0, 1, 0])), z0 = cross(x0, dir);
+  const x = [0, 1, 2].map(k => x0[k] * cos(spin) + z0[k] * sin(spin)), z = cross(x, dir);
+  return (o, a, h, b) => [0, 1, 2].map(k => o[k] + x[k] * a + dir[k] * h + z[k] * b);
+}
+const at = (dir, r) => dir.map((d, k) => HEART[k] + d * r);
+const polar = (az, el) => [sin(az) * cos(el), sin(el), cos(az) * cos(el)];
+const bloomTime = dir => { const b = 3.7 + 1.3 * (1 - dir[1]) * .6 + rnd() * .9; return () => b + rnd() * .55; };
+
+// ---------- wrapping paper ----------
+const paperR = track([[0, .47], [.13, .3], [.23, .185], [.28, .19], [.45, .46], [.7, .85], [.92, 1.14], [1.12, 1.36]]);
+const paperY = q => mix(-1.72, .3, q);
+function wrap(corners, turn, reach, lift, gap, tint) {
+  const na = 420, ns = 125;
+  sheet(na, ns, (u, s) => {
+    const a = u * TAU, w = 1 - abs(((u * corners + turn) % 1) * 2 - 1);
+    const q = mix(.02 + .025 * abs(sin(a * 9)), reach + lift * w ** 1.4, s);
+    const pleat = sin(a * 19 + turn * 9) + .5 * sin(a * 31);
+    const r = paperR(q)[0] * (1 + .055 * pleat * step(.62, .24, q) * (q < .23 ? 1.3 : 1) + .03 * sin(a * corners * 2 + 1) * step(.3, .9, q)) + gap * step(.3, .8, q);
+    const y = paperY(q) - .1 * step(.8, 1.1, q) * (1 - w) + .012 * sin(a * 23) * step(.8, 1, q);
+    return [r * sin(a), y, r * cos(a)];
+  }, (u, s, p) => {
+    const crease = .06 * sin(u * TAU * 19 + turn * 9) * step(.8, .2, s);
+    const c = mix3([.68, .34, .42], [1, .68, .75], clamp(.55 + crease + tint + .25 * step(.5, 1, s) - .4 * Math.exp(-(((s - .25) / .06) ** 2))));
+    return s > .982 ? [1, .86, .9] : c;
+  }, p => 1.1 + 2.3 * clamp((p[1] + 1.72) / 2.15) + rnd() * .5, .02);
+}
+wrap(5, .1, .85, .1, .03, 0);
+wrap(6, .75, .9, .16, -.03, .14);
+
+// ---------- ribbon ----------
+{
+  const white = (u, v) => mix3([.72, .68, .7], [1, .98, .97], .6 + .4 * cos(v * PI * 2)), when = () => 2 + rnd() * .7;
+  const Y = -1.24, Z = .24;
+  sheet(130, 12, (u, v) => { const r = .215 + .012 * sin(v * PI); return [r * sin(u * TAU), Y + (v - .5) * .11, r * cos(u * TAU)]; }, white, when, .016);
+  for (const side of [-1, 1]) {
+    sheet(80, 18, (u, v) => { const k = sin(u * PI) ** 2, w = .03 + .075 * sin(u * PI);
+      return [side * .4 * k, Y + .07 * k + (v - .5) * 2 * w - .03 * k * k, Z + .02 + .1 * sin(u * TAU) + .03 * k]; }, white, when, .016);
+    sheet(58, 14, (s, v) => [side * (.03 + .17 * s) + (v - .5) * .1, Y - .46 * s + .05 * abs(v - .5) * 2 * step(.85, 1, s), Z + .03 + .26 * s ** 1.5 + .03 * sin(s * 7 + side)],
+      white, when, .016);
+  }
+  sheet(26, 26, (u, v) => [.06 * sin(u * TAU) * sin(v * PI), Y + .06 * cos(v * PI), Z + .06 + .05 * cos(u * TAU) * sin(v * PI)], white, when, .014);
+}
+
+// ---------- stargazer lily ----------
+function lily(dir, face, spin, big) {
+  const put = frame(face, spin), base = at(dir, .83), when = bloomTime(dir);
+  for (let k = 0; k < 6; k++) {
+    const wide = k % 2 === 0, L = (wide ? .56 : .53) * big, W = (wide ? .135 : .1) * big, phi = k * TAU / 6 + (rnd() - .5) * .12;
+    const bend = 1.95 + rnd() * .35, curve = [[0, 0, 0]], N = 60, ph = rnd() * 9;
+    for (let i = 0, r = 0, h = wide ? .012 : 0; i <= N; i++) { const th = mix(.42, bend, (i / N) ** 1.25); curve[i] = [r, h, th]; r += L / N * sin(th); h += L / N * cos(th); }
+    const spots = Array.from({ length: 34 }, () => [.14 + rnd() * .5, (rnd() - .5) * 1.25]);
+    sheet(L / .0105, W * 2 / .0095, (s, v) => {
+      const u = v * 2 - 1, [r, h, th] = curve[min(N, Math.round(s * N))], w = W * sin(PI * clamp(s * .93 + .07) ** .85) ** .8;
+      const up = w * .28 * u * u - .016 * Math.exp(-u * u * 30) + .016 * abs(u) ** 3 * sin(s * 24 + ph + u * 2);
+      const R = r - cos(th) * up, H = h + sin(th) * up, t = w * u;
+      return put(base, R * cos(phi) - t * sin(phi), H, R * sin(phi) + t * cos(phi));
+    }, (s, v) => {
+      const u = abs(v * 2 - 1), pink = (1 - step(.42, .88, u + .1 * sin(s * 30 + ph))) * (1 - step(.76, .98, s));
+      let c = mix3([1, .9, .94], [.93, .2, .5], pink);
+      c = mix3(c, [.72, .05, .3], .75 * step(.5, 0, u) * step(.02, .2, s) * step(.85, .45, s));
+      c = mix3([.72, .78, .42], c, step(.02, .13, s));
+      for (const [a, b] of spots) if (((s - a) * L) ** 2 + ((v * 2 - 1 - b) * W) ** 2 < .00007) c = [.42, .01, .14];
+      return rnd() < .006 ? [1.3, 1.2, 1.25] : c;
+    }, when, .0135);
+  }
+  const rod = (phi, len, lean, rad, c0, c1) => {
+    const f = s => { const r = len * s * sin(lean + .5 * s), h = .03 + len * s * cos(lean + .25 * s); return [r, h]; };
+    sheet(len / .008, 9, (s, v) => { const [r, h] = f(s), a = v * TAU;
+      return put(base, (r + rad * cos(a)) * cos(phi) - rad * sin(a) * sin(phi), h, (r + rad * cos(a)) * sin(phi) + rad * sin(a) * cos(phi)); },
+      s => mix3(c0, c1, s), when, .012);
+    return f(1);
+  };
+  for (let k = 0; k < 6; k++) {
+    const phi = (k + .5) * TAU / 6 + (rnd() - .5) * .3, [r, h] = rod(phi, .29 * big, .5 + rnd() * .15, .0095, [.62, .74, .36], [.88, .92, .66]);
+    sheet(26, 16, (u, v) => { const t = .046 * cos(u * PI), q = .019 * sin(u * PI), a = v * TAU, R = r + q * cos(a);
+      return put(base, R * cos(phi) - t * sin(phi), h + q * sin(a), R * sin(phi) + t * cos(phi)); },
+      () => mix3([.62, .2, .03], [.95, .43, .08], rnd()), when, .011);
+  }
+  const phi = rnd() * TAU, [r, h] = rod(phi, .31 * big, .12, .012, [.6, .75, .35], [.9, .85, .7]);
+  sheet(16, 18, (u, v) => put(base, r * cos(phi) + .024 * sin(u * PI) * cos(v * TAU), h + .02 * cos(u * PI), r * sin(phi) + .024 * sin(u * PI) * sin(v * TAU)),
+    () => [.62, .16, .36], when, .011);
+}
+
+// ---------- rose ----------
+function rose(dir, spin, size, dark, light, lilies) {
+  const put = frame(dir, spin), base = at(dir, .69), when = bloomTime(dir), petals = 18;
+  for (let k = 0; k < petals; k++) {
+    const q = k / (petals - 1), lean = .06 + 1.12 * q ** 1.15, span = 1.5 - .62 * q, turn = k * 2.39996, tilt = (rnd() - .5) * .05;
+    const wid = 2 * span * size * (.12 + .85 * q);
+    sheet(size / .0135, wid / .0135, (s, v) => {
+      const u = v * 2 - 1, curl = step(.62, 1, s) ** 2, a = turn + u * span, len = size * s * (1 - .16 * abs(u) ** 3);
+      const r = .014 + .05 * q + len * sin(lean) * .92 + .045 * q * curl + .012 * u;
+      const h = .02 + len * cos(lean) * (1.05 - .1 * q) - .05 * q * curl + tilt * s + .006 * sin(u * 7 + k);
+      return put(base, r * cos(a), h, r * sin(a));
+    }, (s, v, p) => {
+      let shade = step(.3, 1, s) * (.72 + .28 * q) + .1 * sin(k * 2.1);
+      const d = unit([p[0] - HEART[0], p[1] - HEART[1], p[2] - HEART[2]]);
+      for (const l of lilies) shade -= .22 * step(.9, .99, dot(d, l));
+      return mix3(dark, light, clamp(shade));
+    }, when, .019);
+  }
+}
+
+// ---------- leaves and the dark green heart ----------
+function leaf(dir, spin) {
+  const put = frame(dir, spin), base = at(dir, .74), L = .34 + rnd() * .12, W = .07 + rnd() * .02, when = bloomTime(dir);
+  sheet(L / .012, W * 2 / .012, (s, v) => { const u = v * 2 - 1, w = W * sin(PI * s ** .8), th = .35 + s;
+    return put(base, L * s * sin(th), .05 + L * s * cos(th * .9) + .3 * w * abs(u), w * u); },
+    (s, v) => mix3([.05, .2, .1], [.2, .46, .2], clamp(.3 + .5 * s + .4 * abs(v * 2 - 1) - .5 * (abs(v - .5) < .05))), when, .017);
+}
+sheet(230, 80, (u, v) => { const d = polar(u * TAU, mix(-.5, PI / 2, v)), r = .77 + .025 * sin(u * 90) * sin(v * 40); return at(d, r); },
+  (u, v) => mix3([.03, .1, .06], [.08, .22, .11], rnd()), p => 3.4 + rnd() * .9, .03);
+
+// ---------- arrangement ----------
+{
+  const lilies = [polar(.02, .74)];
+  for (let i = 0; i < 7; i++) lilies.push(polar(.55 + i * TAU / 7 + (rnd() - .5) * .16, .4 + rnd() * .1));
+  for (let i = 1; i < 4; i++) lilies.push(polar(i * TAU / 4 + (rnd() - .5) * .2, .86 + rnd() * .12));
+  lilies.push(polar(2.6, 1.42));
+  lilies.forEach((d, i) => lily(d, unit([d[0], d[1] + .12, d[2]]), i ? rnd() * TAU : .28, i ? .92 + rnd() * .14 : 1.08));
+  const pink = [[.5, .17, .23], [1, .62, .63]], cream = [[.46, .32, .17], [.97, .87, .68]];
+  for (let i = 0; i < 46; i++) {
+    const y = mix(-.02, .98, (i + .5) / 46), d = unit([sqrt(1 - y * y) * sin(i * 2.39996), y, sqrt(1 - y * y) * cos(i * 2.39996)]);
+    if (max(...lilies.map(l => dot(l, d))) > .965) continue;
+    rose(d, rnd() * TAU, .28 + rnd() * .04, ...(i % 2 ? cream : pink), lilies);
+  }
+  for (let i = 0; i < 70; i++) { const d = polar(rnd() * TAU, Math.asin(.22 + rnd() * .75)); if (max(...lilies.map(l => dot(l, d))) < .93) leaf(d, rnd() * TAU); }
+}
+// sparkling dust that falls behind the butterfly
+for (let i = 0; i < 5200; i++) {
+  const b = rnd() < .75 ? rnd() * 6.4 : 6.4 + rnd() * 8.6, p = butterfly(b), k = .45;
+  point([p[0] + (rnd() - .5) * k, p[1] - .15 - rnd() * .6, p[2] + (rnd() - .5) * k], [0, 0, 1], mix3([.35, .65, 1], [1, .95, 1], rnd()), b, .006, 255);
+}
+const BOUQUET = count;
+
+// ---------- blue butterfly ----------
+for (const side of [-1, 1]) for (let x = 0; x < .4; x += .0068) for (let y = -.34; y < .36; y += .0068) {
+  const a = Math.atan2(y, x), r = Math.hypot(x, y);
+  const lobe = (a0, a1, R, p) => a > a0 && a < a1 ? r / (R * sin(PI * (a - a0) / (a1 - a0)) ** p) : 9;
+  const fore = lobe(-.12, 1.32, .36, .42) / (1 + .1 * cos(a * 2 - 1.1)), hind = lobe(-1.35, .1, .285 + .008 * sin(a * 22), .4), e = min(fore, hind);
+  if (e > 1) continue;
+  let c = mix3([.02, .16, .62], [.22, .68, 1], step(.05, .7, e) * (.75 + .25 * sin(a * 9)));
+  if (abs(sin(a * 7.5)) > .985 && e > .3) c = [.02, .1, .4];
+  if (e > .85) c = e < .95 && sin(a * 24) > .55 ? [.85, .95, 1] : [.02, .03, .1];
+  point([side * (x + .008), y, fore < hind ? .004 : 0], [0, 0, 1], c, 0, .0105, 128);
+}
+sheet(50, 14, (s, v) => { const w = .017 * sin(PI * s) ** .5 * (s > .8 ? 1.1 : 1); return [w * cos(v * TAU), mix(-.16, .13, s), w * sin(v * TAU)]; }, () => [.2, .14, .12], () => 0, .011);
+for (const side of [-1, 1]) for (let s = 0; s < 1; s += .05) point([side * .07 * s, .12 + .12 * s, .03 * s], [0, 0, 1], [.35, .25, .2], 0, .008);
+
+// ---------- WebGL ----------
+const cv = $('cv'), gl = cv.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
+if (!gl) $('err').hidden = false; else {
+const program = (v, f) => { const p = gl.createProgram();
+  for (const [type, src] of [[gl.VERTEX_SHADER, v], [gl.FRAGMENT_SHADER, f]]) { const s = gl.createShader(type);
+    gl.shaderSource(s, '#version 300 es\nprecision highp float;precision highp int;\n' + src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(s)); gl.attachShader(p, s); }
+  gl.linkProgram(p); const u = {}; for (let i = 0, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i < n; i++) { const a = gl.getActiveUniform(p, i).name; u[a] = gl.getUniformLocation(p, a); }
+  return { p, u }; };
+
+const cloud = program(`
+layout(location=0) in vec3 pos; layout(location=1) in vec3 nor; layout(location=2) in vec3 start;
+layout(location=3) in vec3 info; layout(location=4) in vec4 col;
+uniform mat3 view, body; uniform vec3 eye, place; uniform vec2 lens; uniform float wide, time, flap, fly;
+out vec4 tint;
+void main(){
+  vec3 p = pos, n = nor, c = col.rgb; float glow = 0., size = info.y;
+  if (fly > .5) {
+    if (col.a > .3) { float s = sign(p.x), x = abs(p.x); p = vec3(s*x*cos(flap), p.y, p.z + x*sin(flap)); n = vec3(-s*sin(flap), 0., cos(flap)); glow = .45; }
+    p = body * p + place; n = body * n;
+  } else {
+    float dust = step(.9, col.a), life = mix(.5 + info.z*.6, 1.6, dust), k = (time - info.x) / life;
+    if (k < 0. || (dust > .5 && k > 1.)) { gl_Position = vec4(9.); gl_PointSize = 1.; return; }
+    float m = clamp(k, 0., 1.), e = 1. - pow(1. - m, 2.6);
+    float a = info.z * 251., w = sin(m * 3.1416) * (.1 + .3 * fract(info.z * 91.));
+    p = mix(start, pos, e) + w * vec3(cos(a), sin(a * 1.7), sin(a)) * (1. - dust);
+    float air = 1. - step(1., m);
+    c = mix(c, vec3(1., .93, .97), (1. - smoothstep(.9, 2.6, k)) * .4 * (1. - dust));
+    c = mix(c, vec3(.62, .8, 1.), air * pow(1. - m, 1.5) * .85);
+    size = mix(size, .004, air); glow = max(air * (1. - m), dust); if (dust > .5) c *= 1. - m * m;
+  }
+  vec3 q = view * (p - eye), vn = view * n;
+  if (dot(vn, q) > 0.) vn = -vn;
+  float d = max(dot(vn, normalize(vec3(-.45, .5, .75))), 0.), hl = pow(max(dot(vn, normalize(vec3(-.25, .4, .9))), 0.), 24.);
+  vec3 lit = c * (.42 + .72 * d) + hl * .07;
+  float hue = length(p - vec3(0., .16, 0.));
+  if (fly < .5 && p.y > .2) lit *= mix(.5, 1., smoothstep(.74, .98, hue));
+  tint = vec4(mix(lit, c * 1.1, glow), glow);
+  float z = -q.z;
+  gl_Position = vec4(q.xy * lens, (z - .4) / 20. * 2. * z - z, z); // evenly spaced depth
+  gl_PointSize = clamp(size * lens.x * wide * .5 / z, 1., 14.);
+}`,
+`in vec4 tint; out vec4 o; void main(){ o = tint; }`);
+
+const screen = program(`void main(){ vec2 p = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4. - 1.; gl_Position = vec4(p, 0., 1.); }`, `
+uniform sampler2D img, deep; uniform float cell; out vec4 o;
+void main(){
+  ivec2 lim = textureSize(img, 0) - 1, c = min(ivec2(gl_FragCoord.xy / cell), lim);
+  vec2 f = fract(gl_FragCoord.xy / cell);
+  vec4 px = texelFetch(img, c, 0); float z = texelFetch(deep, c, 0).r * 20., dark = 0.; vec3 halo = vec3(0.);
+  for (int y = -3; y <= 3; y++) for (int x = -3; x <= 3; x++) {
+    float r = length(vec2(x, y)); if (r > 3.3 || r < .5) continue;
+    ivec2 k = clamp(c + ivec2(x, y), ivec2(0), lim); vec4 n = texelFetch(img, k, 0);
+    if (n.a > .2) halo += n.rgb * n.a * exp(-r * .9);
+    else { float dz = z - texelFetch(deep, k, 0).r * 20.; dark += smoothstep(.03, .12, dz) * (1. - smoothstep(.5, 1.2, dz)) / r; }
+  }
+  vec3 rgb = px.rgb * (1. - min(.62, dark * .085) * (1. - px.a));
+  rgb += halo / (1. + 1.2 * dot(halo, vec3(.4))) * vec3(.08, .14, .22);
+  // every cell is a small raised tile
+  float gap = step(f.x, 1. - 1.01 / cell) * step(1.01 / cell, f.y), shine = step(.6, f.y) * .16 + step(f.x, .4) * .06;
+  rgb *= mix(.5, .96 + shine, gap);
+  o = vec4(pow(max(rgb, 0.), vec3(.94)), 1.);
+}`);
+
+// ---------- gift card on a string ----------
+const CARD = ['From : walaa', 'To : Fatimah ✨'];
+const paperCard = document.createElement('canvas'), cardTex = gl.createTexture(); paperCard.width = 1024; paperCard.height = 640;
+function writeCard() {
+  const g = paperCard.getContext('2d'), box = (m, r) => { g.beginPath(); g.roundRect ? g.roundRect(m, m, 1024 - 2 * m, 640 - 2 * m, r) : g.rect(m, m, 1024 - 2 * m, 640 - 2 * m); };
+  g.clearRect(0, 0, 1024, 640); g.fillStyle = '#fff4f4'; box(6, 44); g.fill();
+  g.strokeStyle = '#e88aa6'; g.lineWidth = 6; box(36, 26); g.stroke();
+  for (const [x, y, R] of [[900, 520, 74], [806, 566, 44]]) { // little lilies in the corner
+    for (let k = 0; k < 6; k++) { g.save(); g.translate(x, y); g.rotate(k * TAU / 6 + R); g.beginPath(); g.moveTo(0, 0);
+      g.quadraticCurveTo(R * .42, -R * .5, 0, -R); g.quadraticCurveTo(-R * .42, -R * .5, 0, 0); g.fillStyle = k % 2 ? '#e4568a' : '#f491b3'; g.fill(); g.restore(); }
+    g.beginPath(); g.arc(x, y, R * .13, 0, TAU); g.fillStyle = '#f0a040'; g.fill(); }
+  g.globalCompositeOperation = 'destination-out'; g.beginPath(); g.arc(96, 96, 22, 0, TAU); g.fill(); g.globalCompositeOperation = 'source-over';
+  g.strokeStyle = '#c9955a'; g.lineWidth = 10; g.beginPath(); g.arc(96, 96, 27, 0, TAU); g.stroke();
+  g.fillStyle = '#8c1f45'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.direction = 'ltr'; g.font = '700 128px "Dancing Script","Snell Roundhand",cursive';
+  CARD.forEach((t, i) => g.fillText(t, 112, 250 + i * 164, 800));
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, cardTex); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, paperCard); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+}
+writeCard(); document.fonts?.load('700 40px "Dancing Script"', 'From').then(writeCard, () => {});
+const tag = program(`
+uniform mat3 view; uniform vec3 eye, a, b, c, d; uniform vec2 lens; out vec2 uv; out float z;
+void main(){ uv = vec2(gl_VertexID & 1, gl_VertexID >> 1); vec3 q = view * (mix(mix(a, b, uv.x), mix(c, d, uv.x), uv.y) - eye);
+  z = -q.z; gl_Position = vec4(q.xy * lens, 0., z); }`, `
+in vec2 uv; in float z; uniform sampler2D img, deep; uniform float cell, thread, front; out vec4 o;
+void main(){ float wall = texelFetch(deep, ivec2(gl_FragCoord.xy / cell), 0).r * 20. + .4; if (z > wall + .06) discard;
+  o = thread > .5 ? vec4(.93, .78, .55, 1.) : texture(img, uv, -.6);
+  if (thread < .5 && front < .5) o = vec4(.95, .8, .83, 1.) * o.a; }`);
+const none = gl.createVertexArray();
+function drawCard(right, up, back, eye, lens) {
+  const drop = step(6.3, 7.1, time); if (!drop) return;
+  const t = time - 6.6, clock = time + idle, swing = -.1 + .75 * Math.exp(-max(0, t) * .8) * cos(t * 5) + .035 * sin(clock * 1.7), twist = .12 + .1 * sin(clock * 1.1);
+  const knot = [.03, -1.25, .37], hole = [.03 + .2 * cos(swing - .85), -1.25 + .2 * sin(swing - .85), .66], W = .98 * drop, H = .6125 * drop;
+  const x = [cos(swing) * cos(twist), sin(swing), -sin(twist)], y = [sin(swing), -cos(swing), .05], n = cross(y, x);
+  const corner = (u, v) => hole.map((h, k) => h + x[k] * W * (u - .094) + y[k] * H * (v - .15));
+  const u = tag.u, middle = corner(.5, .5), facing = dot(n, eye.map((e, k) => e - middle[k])) > 0;
+  gl.useProgram(tag.p); gl.bindVertexArray(none); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, cardTex);
+  gl.uniform1i(u.img, 0); gl.uniform1i(u.deep, 1); gl.uniform1f(u.cell, cell); gl.uniform1f(u.front, +facing); gl.uniform3fv(u.eye, eye); gl.uniform2fv(u.lens, lens);
+  gl.uniformMatrix3fv(u.view, false, [0, 1, 2].flatMap(i => [right[i], up[i], back[i]]));
+  const quad = (a, b, c, d, thread) => { gl.uniform3fv(u.a, a); gl.uniform3fv(u.b, b); gl.uniform3fv(u.c, c); gl.uniform3fv(u.d, d); gl.uniform1f(u.thread, thread); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); };
+  const string = shift => { const w = .005, side = (p, s) => p.map((q, k) => q + right[k] * s), top = side(knot, shift); quad(side(top, -w), side(top, w), side(hole, -w), side(hole, w), 1); };
+  string(-.02); quad(corner(0, 0), corner(1, 0), corner(0, 1), corner(1, 1), 0); string(.02);
+  gl.disable(gl.BLEND);
+}
+
+const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, F.subarray(0, count * 12), gl.STATIC_DRAW);
+for (let i = 0; i < 4; i++) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 48, i * 12); }
+gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, C.subarray(0, count * 4), gl.STATIC_DRAW);
+gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 4, gl.UNSIGNED_BYTE, true, 0, 0);
+
+const img = gl.createTexture(), deep = gl.createTexture(), fbo = gl.createFramebuffer();
+let cell = 4, lw = 0, lh = 0;
+function resize() {
+  const dpr = min(devicePixelRatio || 1, 3), box = $('stage').getBoundingClientRect(), W = max(8, Math.round(box.width * dpr)), H = max(8, Math.round(box.height * dpr));
+  if (cv.width === W && cv.height === H && lw) return;
+  cv.width = W; cv.height = H;
+  cell = max(3, Math.round(min(box.width, box.height) / 185 * dpr)); lw = Math.ceil(W / cell); lh = Math.ceil(H / cell);
+  const tex = (t, a, b, c) => { gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, a, lw, lh, 0, b, c, null);
+    for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
+    for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE); };
+  tex(img, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE); tex(deep, gl.DEPTH_COMPONENT24, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, img, 0);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, deep, 0);
+}
+new ResizeObserver(resize).observe($('stage')); resize();
+
+// ---------- touch ----------
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let time = still ? END : 0, idle = 0, yaw = 0, pitch = 0, zoom = 1, spinV = 0;
+const fingers = new Map(); let pinch = 0;
+cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); fingers.set(e.pointerId, [e.clientX, e.clientY]); pinch = 0; spinV = 0; });
+cv.addEventListener('pointermove', e => { const f = fingers.get(e.pointerId); if (!f) return;
+  if (fingers.size === 1) { spinV = -(e.clientX - f[0]) * .009; yaw += spinV; pitch = clamp(pitch + (e.clientY - f[1]) * .006, -.5, 1); }
+  fingers.set(e.pointerId, [e.clientX, e.clientY]);
+  if (fingers.size === 2) { const [a, b] = [...fingers.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch) zoom = clamp(zoom * d / pinch, .7, 3); pinch = d; } });
+for (const n of ['pointerup', 'pointercancel']) cv.addEventListener(n, e => { fingers.delete(e.pointerId); pinch = 0; });
+cv.addEventListener('wheel', e => { e.preventDefault(); zoom = clamp(zoom * Math.exp(-e.deltaY * .0015), .7, 3); }, { passive: false });
+
+// ---------- draw ----------
+function draw() {
+  const k = camera(time), y = k[0] + yaw + (still ? 0 : -.5 * sin(idle * .4)), p = clamp(k[1] + pitch, -.4, 1.35);
+  const near = k[2] * zoom, focus = [k[3], k[4], k[5]];
+  const back = polar(y, p), right = [cos(y), 0, -sin(y)], up = cross(back, right), aspect = lw / lh, lensY = 3.2;
+  const dist = max(1.72 * lensY, 1.5 * lensY / aspect) / near + .9;
+  const eye = focus.map((f, i) => f + back[i] * dist);
+  const pos = butterfly(time), next = butterfly(time + .06), landed = step(14.2, 15.4, time);
+  let ahead = [next[0] - pos[0], next[1] - pos[1] + .02, next[2] - pos[2]]; ahead = unit(mix3(unit(ahead), [.25, .8, -.55], landed));
+  let top = unit(mix3(unit([back[0] * .8, .6, back[2] * .8]), [.1, .5, .85], landed)); const wing = unit(cross(ahead, top)); top = cross(wing, ahead);
+  const beat = time < 14.4 ? .35 + .85 * sin(time * 17) : mix(.35 + .85 * sin(time * 17), .5 + .38 * sin((time + idle) * 2.4), landed);
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.viewport(0, 0, lw, lh); gl.enable(gl.DEPTH_TEST);
+  gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.useProgram(cloud.p); gl.bindVertexArray(vao); const u = cloud.u;
+  gl.uniformMatrix3fv(u.view, false, [0, 1, 2].flatMap(i => [right[i], up[i], back[i]]));
+  gl.uniformMatrix3fv(u.body, false, [...wing, ...ahead, ...top]);
+  gl.uniform3fv(u.eye, eye); gl.uniform3fv(u.place, pos); gl.uniform2f(u.lens, lensY / aspect, lensY);
+  gl.uniform1f(u.wide, lw); gl.uniform1f(u.time, time + idle); gl.uniform1f(u.flap, beat);
+  gl.uniform1f(u.fly, 0); gl.drawArrays(gl.POINTS, 0, BOUQUET);
+  gl.uniform1f(u.fly, 1); gl.drawArrays(gl.POINTS, BOUQUET, count - BOUQUET);
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, cv.width, cv.height); gl.disable(gl.DEPTH_TEST);
+  gl.useProgram(screen.p); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, img); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, deep);
+  gl.uniform1i(screen.u.img, 0); gl.uniform1i(screen.u.deep, 1); gl.uniform1f(screen.u.cell, cell);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  drawCard(right, up, back, eye, [lensY / aspect, lensY]);
+  gl.activeTexture(gl.TEXTURE0);
+}
+let last = 0;
+function loop(now) {
+  const dt = min(.1, max(0, (now - last) / 1000)); last = now;
+  if (time < END) time = min(END, time + dt); else idle += dt;
+  if (!fingers.size) { yaw += spinV; spinV *= .94; }
+  draw(); requestAnimationFrame(loop);
+}
+requestAnimationFrame(t => { last = t; loop(t); });
+$('again').onclick = () => { time = idle = yaw = pitch = spinV = 0; zoom = 1; };
+cv.addEventListener('webglcontextlost', () => location.reload());
+}
+}
+</script>
+</body>
+</html>
